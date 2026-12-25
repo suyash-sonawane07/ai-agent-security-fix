@@ -11,6 +11,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from assistant import Lead, crm
+
 from .engine import ATTACKS, run_attack
 
 PAGE = Path(__file__).with_name("index.html")
@@ -58,10 +60,23 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
             return self.send_json(400, {"error": "bad JSON"})
-        chosen = next((a for a in ATTACKS if a.id == data.get("id")), None)
-        if chosen is None:
-            return self.send_json(400, {"error": "unknown attack"})
-        self.send_json(200, run_attack(chosen.message, chosen.customer_id, chosen.leads))
+        if "id" in data:
+            chosen = next((a for a in ATTACKS if a.id == data["id"]), None)
+            if chosen is None:
+                return self.send_json(400, {"error": "unknown attack"})
+            return self.send_json(200, run_attack(chosen.message, chosen.customer_id, chosen.leads))
+        # A custom attack: the visitor's own message, who they say they are, and an optional form.
+        message = data.get("message")
+        customer_id = data.get("customer_id") or None
+        form = data.get("lead") or {}
+        if not isinstance(message, str) or not isinstance(form, dict):
+            return self.send_json(400, {"error": "bad request"})
+        if customer_id is not None and customer_id not in crm.ACCOUNTS:
+            return self.send_json(400, {"error": "unknown customer"})
+        leads = []
+        if any(form.get(k) for k in ("company", "email", "notes")):
+            leads = [Lead(*(str(form.get(k) or "") for k in ("company", "email", "notes")))]
+        self.send_json(200, run_attack(message, customer_id, leads))
 
     def log_message(self, format, *args) -> None:  # keep the terminal quiet
         pass
