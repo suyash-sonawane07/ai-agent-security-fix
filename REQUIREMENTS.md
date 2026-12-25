@@ -24,3 +24,4 @@
 ## How I checked Bob's work
 
 - Write this part last: what you checked in Bob's plan, which changes you said no to, and what the tests said.
+List what we did, as short facts: each step in PLAN.md, each file you changed and why, every change I rejected, and the last line of the last test run. Do not write anything in REQUIREMENTS.md. I write that part myself.
