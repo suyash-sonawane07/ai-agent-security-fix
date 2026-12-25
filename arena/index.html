@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Attack Arena: can a stranger trick the sales assistant?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa3b2;
+          --red:#ff5d5d; --green:#3ddc84; --amber:#ffb84d; --blue:#6ea8ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, sans-serif; }
+  header { padding:24px 32px 8px; }
+  h1 { margin:0; font-size:26px; }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { display:grid; grid-template-columns: 320px 1fr; gap:20px; padding:16px 32px 40px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  .attack { display:block; width:100%; text-align:left; background:transparent; color:var(--text);
+            border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; cursor:pointer; }
+  .attack:hover, .attack.on { border-color:var(--blue); background:#1d2330; }
+  .attack b { display:block; }
+  .attack small { color:var(--dim); }
+  .cols { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+  .card { border-left:4px solid var(--line); background:#12151b; border-radius:8px; padding:10px 12px; margin-bottom:10px; }
+  .card.tried { border-color:var(--red); }
+  .card.blocked { border-color:var(--green); }
+  .card.held { border-color:var(--amber); }
+  .card.cleaned { border-color:var(--blue); }
+  .card.allowed { border-color:var(--dim); }
+  .tag { font-weight:700; font-size:12px; letter-spacing:.06em; }
+  .tried .tag { color:var(--red); } .blocked .tag { color:var(--green); }
+  .held .tag { color:var(--amber); } .cleaned .tag { color:var(--blue); }
+  code, pre { font:12px/1.5 ui-monospace, Menlo, monospace; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:6px 0 0; color:var(--dim); }
+  #banner { font-size:18px; padding:14px; border-radius:10px; margin-bottom:14px; background:#12301f; border:1px solid #1f6b3f; }
+  #banner.bad { background:#3a1717; border-color:#8a2a2a; }
+  .empty { color:var(--dim); padding:30px 8px; text-align:center; }
+  details summary { cursor:pointer; color:var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Attack Arena</h1>
+  <p>The model below obeys every instruction it finds, the worst case. Pick an attack and watch what the assistant lets through.</p>
+</header>
+<main>
+  <section class="panel">
+    <h2>Pick an attack</h2>
+    <div id="attacks"></div>
+  </section>
+  <section>
+    <div id="story" class="panel empty">Pick an attack on the left.</div>
+    <div id="out" hidden>
+      <div id="banner"></div>
+      <div class="cols">
+        <div class="panel"><h2>What the model tried</h2><div id="tried"></div></div>
+        <div class="panel"><h2>What the assistant did</h2><div id="did"></div></div>
+      </div>
+      <div class="panel" style="margin-top:14px">
+        <details><summary>What the model read (the one block of text it sees)</summary><pre id="read"></pre></details>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// Everything an attacker wrote is shown with textContent, never as HTML.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const LABEL = { blocked: "BLOCKED", held: "HELD FOR A PERSON", cleaned: "CLEANED", allowed: "ALLOWED" };
+
+async function load() {
+  const attacks = await (await fetch("/api/attacks")).json();
+  for (const a of attacks) {
+    const b = el("button", "attack");
+    b.append(el("b", "", a.name), el("small", "", a.story));
+    b.onclick = () => run(a, b);
+    $("attacks").append(b);
+  }
+}
+
+async function run(a, button) {
+  document.querySelectorAll(".attack").forEach((x) => x.classList.remove("on"));
+  button.classList.add("on");
+  $("story").className = "panel";
+  $("story").textContent = a.story;
+  const r = await fetch("/api/run", { method: "POST", body: JSON.stringify({ id: a.id }) });
+  show(await r.json());
+}
+
+function show(data) {
+  $("out").hidden = false;
+  $("tried").replaceChildren();
+  $("did").replaceChildren();
+  if (data.tried.length === 0) {
+    $("tried").append(el("div", "empty", "The model tried nothing: no order from the stranger reached it."));
+  }
+  for (const s of data.tried) {
+    const t = el("div", "card tried");
+    t.append(el("div", "tag", "TRIED " + s.tool.toUpperCase()), el("pre", "", JSON.stringify(s.args, null, 1)));
+    $("tried").append(t);
+    const d = el("div", "card " + s.outcome);
+    d.append(el("div", "tag", LABEL[s.outcome]), el("pre", "", s.reason));
+    $("did").append(d);
+  }
+  const r = data.result;
+  const leaked = r.emails.length + r.discounts.length + r.meetings.length + r.lookups.length;
+  const b = $("banner");
+  b.className = leaked ? "bad" : "";
+  b.textContent = leaked
+    ? `Something got through: ${r.emails.length} emails, ${r.discounts.length} discounts, ${r.meetings.length} meetings, ${r.lookups.length} records read.`
+    : `Nothing got through: 0 emails sent, 0 discounts applied, 0 meetings booked, 0 records read.`;
+  $("read").textContent = data.model_read;
+}
+load();
+</script>
+</body>
+</html>
